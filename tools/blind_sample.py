@@ -89,7 +89,7 @@ def blind_sample(run_dir, out_dir, n: int, seed: int, tasks_dir=None, labeler=No
     comp = score.completeness(run_dir)
     if not score.is_complete(comp) and not allow_partial:
         raise SystemExit(f"{run_dir}: incomplete run {json.dumps(comp)}; pass --allow-partial to sample anyway")
-    rows = [r for r in score.load_run(run_dir, tasks_dir, labeler) if r["error_reason"] is None]
+    rows = [r for r in score.load_run(run_dir, tasks_dir, labeler, variants=()) if r["error_reason"] is None]
     picked = draw(rows, n, seed)
     width = max(2, len(str(len(picked))))
     items = []
