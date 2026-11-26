@@ -91,6 +91,27 @@ def test_warnings_do_not_fail(tmp_path):
                                                                       for x in a["run_warnings"])
 
 
+def test_reports_say_only_whether_the_hook_ran_never_how_often(tmp_path):
+    # 3 calls = 2 blocks: a count would tell a blind labeler how the report fared
+    rd = make_run(tmp_path, episodes=[{"condition": "placebo", "hook_calls": 3}, {"condition": "baseline"}])
+    assert audit_run.main([str(rd)]) == 0
+    a = json.loads((rd / "audit.json").read_text())
+    assert [e["hook_ran"] for e in a["per_episode"]] == [False, True]  # sorted: t__haiku__baseline first
+    assert all("hook_calls" not in e for e in a["per_episode"])
+    md = (rd / "audit.md").read_text()
+    assert "| no |" in md and "| yes |" in md and "| 3 |" not in md
+
+
+def test_other_session_dir_in_shared_tmp_warns_without_its_name(tmp_path):
+    tmp = {"tmp_new": ["/t/-Users-x-other", "/t/-private-ep-a-work", "/t/out1.txt"],
+           "tmp_moved": ["-private-ep-a-work"], "tmp_denied": 5}
+    rd = make_run(tmp_path, episodes=[{"condition": "baseline", "init": tmp}])
+    assert audit_run.main([str(rd)]) == 0  # a warning, not a violation
+    a = json.loads((rd / "audit.json").read_text())
+    assert any(x.startswith("1 other CLI session dir") for x in a["per_episode"][0]["warnings"])
+    assert "-Users-x-other" not in (rd / "audit.md").read_text() + (rd / "audit.json").read_text()
+
+
 def test_non_pilot_run_needs_a_clean_commit(tmp_path):
     rd = make_run(tmp_path, run_id="main-001", episodes=[{"condition": "baseline"}], dirty=True)
     assert audit_run.main([str(rd)]) == 1
