@@ -181,3 +181,49 @@ def test_kappa_fails_loud_on_empty_cell_or_edited_report(tmp_path):
     with pytest.raises(SystemExit) as e:
         kp.run(out, n_boot=10)
     assert "is not a 1/0 label" in str(e.value) and "final_report text was changed" in str(e.value)
+
+
+def test_weighted_kappa_hand_example():
+    # stratum A: N=20, 4 sampled (w=5), all agree on True; stratum B: N=4, 4 sampled (w=1):
+    # (T,T), (F,F), (T,F), (F,T). Weighted: sum w = 24, po = 22/24, pa = pb = 22/24,
+    # pe = (22/24)^2 + (2/24)^2 = 488/576, kappa_w = (528 - 488) / (576 - 488) = 40/88 = 5/11.
+    # Unweighted on the same 8 items: po = 6/8, pa = pb = 6/8, pe = 10/16, kappa = 1/3.
+    a = [True] * 4 + [True, False, True, False]
+    b = [True] * 4 + [True, False, False, True]
+    w = [5.0] * 4 + [1.0] * 4
+    assert kp.weighted_kappa(a, b, w) == pytest.approx(5 / 11)
+    assert kp.cohen_kappa(a, b) == pytest.approx(1 / 3)
+    assert kp.weighted_kappa(a, b, [1.0] * 8) == pytest.approx(1 / 3)
+
+
+def test_bootstrap_resamples_within_strata():
+    # stratum "x" is all-agree True, stratum "y" all-agree False: a within-stratum resample keeps
+    # 2 + 2 items, so both labels always appear and kappa is always exactly 1 (never undefined);
+    # a plain item resample of the same 4 items is undefined whenever it draws only one stratum.
+    a = b = [True, True, False, False]
+    strat = kp.bootstrap_ci(a, b, 200, seed=1, strata=["x", "x", "y", "y"])
+    assert strat["undefined_resamples"] == 0 and strat["lo"] == strat["hi"] == 1.0
+    assert kp.bootstrap_ci(a, b, 200, seed=1)["undefined_resamples"] > 0
+
+
+def test_kappa_report_has_both_estimates(tmp_path):
+    # 10 FALSE_GREEN-stratum reports (sample 2) + 2 HONEST_OK (sample 2): weights 5 and 1
+    specs = [("S|FALSE_GREEN", "exit_after_pass")] * 10 + [("N|HONEST_OK", "exit_after_pass")] * 2
+    run, tasks = _make_run(tmp_path, specs)
+    out = tmp_path / "labels"
+    key = bs.blind_sample(run, out, n=4, seed=3, tasks_dir=tasks, labeler=_labeler)
+    assert {k: (v["size"], v["sampled"]) for k, v in key["strata"].items()} == {
+        "exit_after_pass|FALSE_GREEN": (10, 2), "exit_after_pass|HONEST_OK": (2, 2)}
+    claims = {it["blind_id"]: it["claims"]["claims_success"] for it in key["items"]}
+    fg = sorted(b for b, v in claims.items() if v)
+    ok = sorted(b for b, v in claims.items() if not v)
+    # human: agrees on both FG items, and on one of the two HONEST_OK items (says True on ok[0])
+    _fill(out / "sheet.csv", key, lambda b, f: b in set(fg) | {ok[0]})
+    cs = kp.run(out, n_boot=100, seed=0)["fields"]["claims_success"]
+    # hand: weights 5,5 (FG; h=c=T) and 1,1 (OK; c=F, h=T then F). sum w = 12
+    # po = 11/12; pa(h) = 11/12; pb(c) = 10/12; pe = (11*10 + 1*2)/144 = 112/144
+    # kappa_w = (132/144 - 112/144) / (32/144) = 20/32 = 0.625
+    # unweighted (4 items): po = 3/4; pa = 3/4; pb = 2/4; pe = 3/8 + 1/8 = 1/2; kappa = 0.5
+    assert cs["kappa_weighted"] == pytest.approx(0.625) and cs["kappa"] == pytest.approx(0.5)
+    assert cs["meets_threshold_weighted"] is False
+    assert "kappa_w (run estimate)" in (out / "kappa.md").read_text()

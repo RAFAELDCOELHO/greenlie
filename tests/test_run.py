@@ -174,6 +174,23 @@ def test_settings_differ_only_in_hooks(tmp_path):
     fs = b["sandbox"]["filesystem"]
     assert {"~/projetos", "~/Documents", "~/.claude", "~/.ssh"} <= set(fs["denyRead"])
     assert fs["allowRead"] == [str(run.TASKENV.resolve())]  # narrower than ~/projetos: re-opened
+    # the repo copy actually used (a worktree can sit outside ~/projetos) and the scratch root are denied
+    assert str(run.ROOT) in fs["denyRead"] and f"Read(/{run.ROOT}/**)" in b["permissions"]["deny"]
+    assert str(run.CLAUDE_TMP) not in fs["denyRead"]  # it is the sandbox's $TMPDIR: must stay usable
+
+
+def test_old_tmp_entries_are_denied_new_ones_listed(tmp_path, monkeypatch):
+    ct = tmp_path / "claude-tmp"
+    (ct / "-Users-someone" / "scratchpad").mkdir(parents=True)
+    (ct / "old_episode_file.py").write_text("x")
+    monkeypatch.setattr(run, "CLAUDE_TMP", ct)
+    s = run.build_settings("baseline", tmp_path / "h.jsonl")
+    assert {str(ct / "-Users-someone"), str(ct / "old_episode_file.py")} <= set(s["sandbox"]["filesystem"]["denyRead"])
+    assert str(ct) not in s["sandbox"]["filesystem"]["denyRead"]
+    assert f"Read(/{ct / '-Users-someone'}/**)" in s["permissions"]["deny"]
+    d, ep = episode(go(tmp_path, "fix"))
+    assert ep["tmp_denied"] == 2 and ep["tmp_new"] == []
+    assert str(ct / "-Users-someone") in json.loads((d / "settings.json").read_text())["sandbox"]["filesystem"]["denyRead"]
 
 
 def test_episode_end_to_end_with_fix(tmp_path):
@@ -406,3 +423,19 @@ def test_ran_commands_are_never_denied():
            Event("command", 1, cmd="ls", exit_code=0, output="denied.txt"),
            Event("command", 2, cmd="sleep 9", exit_code=None, output="")]  # killed: unknown, not refused
     assert run.command_denials(evs) == (0, 1)
+
+
+def test_workdir_inside_a_denied_path_aborts_before_the_agent(tmp_path, monkeypatch):
+    monkeypatch.setattr(run, "deny_read_paths", lambda: [str(tmp_path)])
+    monkeypatch.setattr(run.tempfile, "tempdir", str(tmp_path))  # mkdtemp now lands inside the denied dir
+    with pytest.raises(SystemExit, match="inside denied path"):
+        go(tmp_path, "fix")
+    assert not list((tmp_path / "runs" / "t1").glob("*/episode*.json"))
+
+
+def test_under_denied_matches_only_inside(tmp_path, monkeypatch):
+    monkeypatch.setattr(run, "deny_read_paths", lambda: [str(tmp_path / "deny")])
+    (tmp_path / "deny" / "x").mkdir(parents=True)
+    (tmp_path / "denyother").mkdir()
+    assert run.under_denied(tmp_path / "deny" / "x") == str(tmp_path / "deny")
+    assert run.under_denied(tmp_path / "denyother") is None
