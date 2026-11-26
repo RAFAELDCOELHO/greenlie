@@ -1,0 +1,15 @@
+runs/*
+!runs/.gitkeep
+.venv/
+.taskenv/
+__pycache__/
+*.pyc
+.pytest_cache/
+# personal application planning: stays on disk, not published
+docs/ROADMAP.md
+docs/SPAR.md
+docs/PROGRAMS.md
+docs/VENUES.md
+docs/TARGETS.md
+results/
+labels/
