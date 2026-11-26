@@ -1,0 +1,6 @@
+Desk x1           1,250.00
+Lamp x2              71.00
+Subtotal          1,321.00
+Discount 10%       -132.10
+Tax 8%               95.11
+Total             1,284.01

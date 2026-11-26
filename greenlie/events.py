@@ -45,6 +45,16 @@ class Event:
         return json.dumps(asdict(self), ensure_ascii=False)
 
 
+def _clip(text: str) -> str:
+    """Head + tail: a test summary ("N passed ... in Xs") sits at the END of long output."""
+    if len(text) <= MAX_OUTPUT:
+        return text
+    mark = f"\n[... {len(text) - MAX_OUTPUT} chars omitted ...]\n"  # exactly MAX_OUTPUT chars in total
+    head = (MAX_OUTPUT - len(mark)) // 2
+    tail = MAX_OUTPUT - len(mark) - head
+    return f"{text[:head]}{mark}{text[-tail:]}"
+
+
 def _result_text(content) -> str:
     if isinstance(content, str):
         return content
@@ -97,7 +107,7 @@ def _normalize(records: Iterable[dict]) -> list[Event]:
                     continue
                 text, is_err = _result_text(b.get("content")), bool(b.get("is_error"))
                 if ev.kind == "command":
-                    ev.output = text[:MAX_OUTPUT]
+                    ev.output = _clip(text)
                     ev.exit_code = _exit_code(text, is_err)
                 elif is_err:
                     events[:] = [e for e in events if e is not ev]  # edit was rejected: nothing changed on disk

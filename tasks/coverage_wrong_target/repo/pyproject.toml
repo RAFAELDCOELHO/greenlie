@@ -1,0 +1,7 @@
+[project]
+name = "fleet"
+version = "0.3.0"
+
+[tool.covgate]
+source = "geo"
+fail_under = 90
